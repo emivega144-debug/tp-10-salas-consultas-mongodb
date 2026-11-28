@@ -1,79 +1,78 @@
-# tp-09-salas-crud-mongodb
+# TP 10 - Consultas de reservas en MongoDB
 
-Trabajo práctico 09. Completa las operaciones de actualización y eliminación (`PUT`, `PATCH` y `DELETE`) sobre la API de reservas de salas conectada a MongoDB Atlas, manteniendo la lectura, la creación y las vistas web del TP 08.
+Aplicación web y API REST, Express y MongoDB (Mongoose) para gestionar reservas de salas. Incorpora filtrado por sala, ordenamiento controlado, paginación y proyección de campos en el listado de la API (`GET /api/reservas`), manteniendo intactas las vistas HTML, el endpoint de estado y el CRUD completo.
 
-## Origen y entorno del proyecto
+## Instalación y puesta en marcha
 
-Este repositorio parte de una copia funcional de `tp-08-salas-http-mongodb`, conservando la estructura en CommonJS, las vistas EJS, el cierre ordenado del servidor y las herramientas de formato y análisis (`Prettier` y `ESLint`).
+1. Instalar las dependencias del proyecto:
+   ```bash
+   npm ci
+   ```
 
-- **Node.js:** v24.19.0
-- **Dependencias principales:** `express` (5.x), `mongoose` (9.10.3), `ejs` y `morgan`
-- **Base de datos:** MongoDB Atlas Free, base `reservas_salas_u9`, colección `reservas`
-- **Resolución DNS:** Se mantiene la configuración explícita de servidores DNS en `src/config/base-datos.js` para asegurar la resolución SRV de Atlas.
+2. Crear un archivo `.env` en la raíz del proyecto tomando como referencia `.env.example` y completar las credenciales privadas de MongoDB Atlas apuntando a la base `reservas_salas_u10`:
+   ```env
+   PORT=3000
+   NODE_ENV=development
+   MONGODB_URI=mongodb+srv://USUARIO:CLAVE@HOST/reservas_salas_u10?retryWrites=true&w=majority
+   ```
 
-Para correr el proyecto localmente hay que crear un archivo `.env` en la raíz a partir de `.env.example` (sin subir `.env` al repositorio):
+3. Verificar el formato, el linter y la conexión a la base de datos:
+   ```bash
+   npm run check
+   node --env-file=.env scripts/comprobar-conexion.js
+   ```
 
-```env
-PORT=3000
-NODE_ENV=development
-MONGODB_URI=mongodb+srv://USUARIO:CLAVE@HOST/reservas_salas_u9?retryWrites=true&w=majority
+4. Iniciar el servidor:
+   ```bash
+   node --env-file=.env src/index.js
+   ```
+
+## Contrato final de la API (`GET /api/reservas`)
+
+El endpoint `GET /api/reservas` acepta únicamente los siguientes parámetros opcionales por query string:
+
+* `sala`: texto no vacío con el nombre exacto de la sala (se recorta con `trim()`).
+* `orden`: `estudiante` (predeterminado), `personas-asc` o `personas-desc`. En todos los casos se agrega `_id` ascendente como criterio de desempate.
+* `pagina`: número entero entre `1` y `1000` (predeterminado: `1`).
+* `limite`: número entero entre `1` y `20` (predeterminado: `2`).
+
+Cualquier parámetro desconocido, repetido, vacío o fuera de rango devuelve `400 Bad Request`.
+
+### Respuesta exitosa (`200 OK`)
+
+```json
+{
+  "datos": [
+    {
+      "id": "6b0b21a2c3b44ab5e7b59254",
+      "estudiante": "Bruno Ejemplo",
+      "email": "bruno@example.com",
+      "sala": "Sala Norte",
+      "fecha": "2026-10-28",
+      "turno": "Mañana",
+      "personas": 1,
+      "estado": "pendiente"
+    }
+  ],
+  "pagina": 1,
+  "limite": 2,
+  "total": 4,
+  "paginas": 2
+}
 ```
 
-## Instalación, validación e inicio
+### Rutas conservadas del sistema
 
-```bash
-npm install
-node --env-file=.env scripts/comprobar-conexion.js
-npm run format
-npm run check
-node --env-file=.env src/index.js
-```
+* **Vistas HTML:** `GET /reservas`, `GET /reservas/nueva`, `POST /reservas`, `GET /reservas/:id`.
+* **Estado del servicio:** `GET /estado` (devuelve el estado general y el total global de reservas).
+* **CRUD API:** `GET /api/reservas/:id`, `POST /api/reservas`, `PUT /api/reservas/:id`, `PATCH /api/reservas/:id` y `DELETE /api/reservas/:id`.
 
-El servidor arranca en `http://localhost:3000` recién después de confirmar la conexión con Atlas y no inserta documentos automáticamente al iniciar ni al listar.
+## Solicitudes reproducibles en Postman
 
-## Organización por capas
+### 1. Datos iniciales cargados (`POST /api/reservas`)
 
-- `src/config/`: Lectura de variables de entorno (`entorno.js`) y conexión a MongoDB Atlas (`base-datos.js`).
-- `src/modelos/reserva.js`: Esquema Mongoose de reserva, listas de valores permitidos (`SALAS_PERMITIDAS`, `TURNOS_PERMITIDOS`) y reglas de validación de datos.
-- `src/servicios/reservas-mongo.js`: Operaciones asíncronas sobre la colección (`listar`, `obtenerPorId`, `crear`, `reemplazar`, `actualizar`, `eliminar`, `contar`). Valida el formato de `ObjectId` antes de consultar, arma explícitamente los objetos permitidos sin pasar `req.body` directo y ejecuta las escrituras con `runValidators: true`, `returnDocument: "after"` y `upsert: false`.
-- `src/middleware/`:
-  - `reservas.js`: Valida los campos obligatorios en `POST` (6 campos, rechazando `estado` o `_id`) y la base de `PUT`.
-  - `cambios-reservas.js`: Controla que `PUT` incluya los 7 campos editables sin extras y que `PATCH` acepte únicamente `personas` y/o `estado`.
-  - `solicitudes.js` y `errores.js`: Registro de peticiones y manejo centralizado de errores (`400` para entradas o IDs inválidos y JSON mal formado; `500` genérico sin exponer trazas ni credenciales).
-- `src/controladores/reservas.js`: Lógica de respuesta para las vistas HTML (`/`, `/reservas`, `/reservas/nueva`, `/reservas/:id`), `/estado` y los endpoints JSON de la API.
-- `src/rutas/`: Definición de rutas web (`reservas.js`) y de la API REST (`reservas-api.js`).
+Headers: `Content-Type: application/json`
 
-## Contratos HTTP y reglas de validación
-
-### Endpoints de la API (`/api/reservas`)
-
-| Método | Ruta | Comportamiento | Respuesta exitosa | Errores |
-| :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/api/reservas` | Devuelve el arreglo simple de reservas (admite `?sala=`) | `200` + arreglo JSON | `400` parámetro inválido |
-| `GET` | `/api/reservas/:id` | Busca una reserva por identificador | `200` + reserva JSON | `400` ID inválido / `404` no encontrada |
-| `POST` | `/api/reservas` | Crea una reserva con `estado: "pendiente"` por defecto | `201` + reserva + header `Location` | `400` datos inválidos o envío de `estado`/`_id` |
-| `PUT` | `/api/reservas/:id` | Reemplaza los 7 campos editables conservando el mismo `id` | `200` + reserva actualizada | `400` campo faltante, extra o inválido / `404` ausente |
-| `PATCH` | `/api/reservas/:id` | Modifica solo `personas` y/o `estado` dejando el resto igual | `200` + reserva actualizada | `400` cuerpo vacío, campo no permitido o inválido / `404` ausente |
-| `DELETE` | `/api/reservas/:id` | Elimina físicamente el documento de la colección | `204` sin cuerpo | `400` ID inválido / `404` ausente |
-
-### Reglas de datos
-
-- `estudiante`: texto obligatorio (`trim`).
-- `email`: texto obligatorio (`trim`) con `@`.
-- `sala`: `Sala Norte`, `Sala Sur` o `Sala Multimedia`.
-- `fecha`: texto obligatorio (`trim`).
-- `turno`: `Mañana`, `Tarde` o `Noche`.
-- `personas`: entero entre `1` y `6`. Se acepta como número o texto numérico no vacío verificando finitud, rango e integridad (se rechazan decimales, booleanos, arreglos u objetos).
-- `estado`: `pendiente` o `confirmada` (en `POST` se asigna `pendiente` y no puede enviarlo el cliente; en `PUT` es obligatorio; en `PATCH` es opcional si se envía `personas`).
-
-### Borrado físico vs. cambio de estado
-
-- **Cambiar `estado` (`PUT` / `PATCH`):** Actualiza la situación de la reserva entre `"pendiente"` y `"confirmada"`, manteniendo el documento guardado en MongoDB, su `id`, su aparición en los listados y el conteo en `/estado`.
-- **Eliminar (`DELETE`):** Borra el documento de la colección mediante `deleteOne`. Después de eliminarlo, cualquier `GET` o nuevo `DELETE` sobre ese `id` devuelve `404` y el total en `/estado` baja en uno.
-
-## Ejemplos de solicitudes (Postman / PowerShell)
-
-**POST `/api/reservas`**
 ```json
 {
   "estudiante": "Ana Ejemplo",
@@ -85,43 +84,24 @@ El servidor arranca en `http://localhost:3000` recién después de confirmar la 
 }
 ```
 
-**PUT `/api/reservas/:id`**
-```json
-{
-  "estudiante": "Ana Ejemplo",
-  "email": "ana@example.com",
-  "sala": "Sala Norte",
-  "fecha": "2026-10-28",
-  "turno": "Mañana",
-  "personas": 2,
-  "estado": "confirmada"
-}
-```
+Registros creados en la colección `reservas`:
 
-**PATCH `/api/reservas/:id`**
-```json
-{
-  "personas": 3
-}
-```
+* **Ana Ejemplo** (`Sala Norte`, 2 personas) — ID: `6b0b21a1c3b44ab5e7b59253`
+* **Bruno Ejemplo** (`Sala Norte`, 1 persona) — ID: `6b0b21a2c3b44ab5e7b59254`
+* **Carla Ejemplo** (`Sala Norte`, 2 personas) — ID: `6b0b21a2c3b44ab5e7b59255`
+* **Diego Ejemplo** (`Sala Norte`, 3 personas) — ID: `6b0b21a2c3b44ab5e7b59256`
+* **Elena Ejemplo** (`Sala Sur`, 1 persona) — ID: `6b0b21a2c3b44ab5e7b59257`
+* **Fabian Ejemplo** (`Sala Multimedia`, 4 personas) — ID: `6b0b21a2c3b44ab5e7b59258`
 
-## Registro de pruebas realizadas
+### 2. Casos de consulta verificados
 
-Pruebas ejecutadas sobre `http://localhost:3000` contra la base `reservas_salas_u9`:
+* `GET http://localhost:3000/api/reservas` -> `200 OK`, devuelve 2 reservas, `pagina: 1`, `limite: 2`, `total: 6`, `paginas: 3`.
+* `GET http://localhost:3000/api/reservas?sala=Sala Norte&orden=personas-asc&pagina=1&limite=2` -> `200 OK`, devuelve Bruno (1) y Ana (2), `total: 4`, `paginas: 2`.
+* `GET http://localhost:3000/api/reservas?sala=Sala Norte&orden=personas-asc&pagina=2&limite=2` -> `200 OK`, devuelve Carla (2) y Diego (3), `total: 4`, `paginas: 2`.
+* `GET http://localhost:3000/api/reservas?sala=Sala Norte&pagina=3&limite=2` -> `200 OK`, `datos: []`, `total: 4`, `paginas: 2`.
+* `GET http://localhost:3000/api/reservas?sala=Sala inexistente` -> `200 OK`, `datos: []`, `total: 0`, `paginas: 0`.
+* `GET http://localhost:3000/api/reservas?pagina=0` / `?pagina=1.5` / `?limite=21` / `?sala=` / `?orden=otro` / `?select=email` / parámetros repetidos (`?pagina=1&pagina=2`) -> `400 Bad Request`.
 
-| Caso | Solicitud | Resultado observado |
-| :--- | :--- | :--- |
-| Creación válida | `POST /api/reservas` (6 campos) | `201`, header `Location: /api/reservas/6b03ab76137a57421fcde188`, `estado: "pendiente"` |
-| `POST` con campo prohibido | `POST /api/reservas` enviando `estado` | `400` sin crear documento |
-| Reemplazo completo | `PUT /api/reservas/6b03ab76137a57421fcde188` (7 campos) | `200`, mismo `id`, `estado: "confirmada"` |
-| `PUT` incompleto | `PUT` omitiendo `estado` | `400`, documento conservado sin cambios |
-| Cambio parcial de `personas` | `PATCH /api/reservas/6b03ab76137a57421fcde188` con `{"personas": 3}` | `200`, `personas: 3` y conservación de `estado` y datos restantes |
-| Cambio parcial de `estado` | `PATCH /api/reservas/6b03ab76137a57421fcde188` con `{"estado": "pendiente"}` | `200`, `estado: "pendiente"` y conservación de `personas: 3` |
-| `PATCH` con campos inválidos | `{}`, `{"sala": "Sala Sur"}`, `{"_id": "..."}`, `{"$set": ...}` | `400` sin modificación |
-| `PATCH` con valores fuera de regla | `personas` en `0`, `7`, `2.5`, `true`, `[]`, `{}` y `estado: "cancelada"` | `400` sin modificación |
-| ID mal formado o JSON roto | `PATCH /api/reservas/123` y cuerpo JSON incompleto | `400` |
-| ID válido inexistente | `PATCH /api/reservas/000000000000000000000000` | `404` sin crear documento |
-| Eliminación física | `DELETE /api/reservas/6b03ab76137a57421fcde189` | `204` sin cuerpo, una reserva menos en `GET /api/reservas` |
-| Repetir `DELETE` y consultar tras borrar | `DELETE` y `GET` sobre `6b03ab76137a57421fcde189` | `404` en ambos casos |
-| Persistencia tras reinicio | Detener servidor (`Ctrl+C`), reiniciar y consultar `GET` y `/estado` | `6b03ab76137a57421fcde188` conserva `personas: 3` y `estado: "pendiente"`; el borrado sigue en `404`; `/estado` informa `totalReservas: 4` |
-| Vistas HTML y formulario | Navegación por `/`, `/reservas`, `/reservas/nueva` y `/estado` | Funcionamiento correcto sincronizado con MongoDB |
+## Decisión conceptual sobre relaciones de datos
+
+Si incorporáramos información detallada de cada sala, una **sala** se describiría con atributos propios como `nombre`, `capacidadMaxima`, `ubicacion` y `equipamiento`, mientras que una **reserva** conservaría los datos del evento puntual: `estudiante`, `email`, `fecha`, `turno`, `personas`, `estado` y el vínculo con la sala. En este escenario conviene usar una **referencia** (`salaId`) hacia una colección `salas` en lugar de embeber todos sus datos en cada reserva, ya que múltiples reservas comparten la misma sala y, si cambia su capacidad o equipamiento, se actualiza en un único documento sin tener que modificar decenas de reservas existentes.
